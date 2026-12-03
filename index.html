@@ -365,7 +365,7 @@ const TYPES={match:'경기',train:'훈련',etc:'기타'};
 const TABS=['home','grades','lineup','vote','schedule','records'];
 
 /* ---------- state ---------- */
-const st={tab:'home',matchRatings:[],showAllGames:false,members:[],manual:[],profiles:[],roster:[],ratings:[],polls:[],votes:[],events:[],club:null,isAdmin:false,isOwner:false,staff:[],myName:'',showRejected:false,ledger:[],activities:[],sem:null,recTab:'act',
+const st={tab:'home',priv:{},matchRatings:[],showAllGames:false,members:[],manual:[],profiles:[],roster:[],ratings:[],polls:[],votes:[],events:[],club:null,isAdmin:false,isOwner:false,staff:[],myName:'',showRejected:false,ledger:[],activities:[],sem:null,recTab:'act',
   myId:null,canWrite:null,readOnly:false,noDb:false,loading:{},slow:false,
   lineupEv:null,pool:{},mode:'match',teams:2,lineIdx:0,showPast:false,showOldPolls:false};
 let DB=null,USER=null;
@@ -616,7 +616,7 @@ const canAdmin=()=>!!(DB&&st.isAdmin&&!st.readOnly);
 function appsCard(list){
   return `<div class="card"><h2><span class="t">가입 신청 <span class="chip match num">${list.length}건</span></span></h2><div class="apps">${list.map(p=>`<div class="app-row">
     <div class="grow"><div style="font-weight:700">${esc(p.name||'이름 없음')} <span class="chip pos">${POS[p.pos]||'아라'}</span>${p.num!=null?` <span class="muted small num">#${esc(p.num)}</span>`:''}</div>
-    <div class="small muted">${p.year?esc(p.year)+'학번':''}${p.year&&p.dept?' · ':''}${esc(p.dept)}</div>${p.intro?`<div class="small">${esc(p.intro)}</div>`:''}</div>
+    <div class="small muted">${snoOf(p.id)?`학번 ${esc(snoOf(p.id))}${enrOf(p.id)?' ('+enrOf(p.id)+')':''}`:(p.year?esc(p.year)+'학번':'')}${(snoOf(p.id)||p.year)&&p.dept?' · ':''}${esc(p.dept)}</div>${p.intro?`<div class="small">${esc(p.intro)}</div>`:''}</div>
     <div class="row" style="gap:6px;flex:none"><button class="btn sm primary" data-act="approve" data-id="${esc(p.id)}">승인</button><button class="btn sm danger" data-act="reject" data-id="${esc(p.id)}">거절</button></div></div>`).join('')}</div></div>`;
 }
 function statusCard(){
@@ -660,6 +660,7 @@ function vHome(){
       ${done<others.length?`<button class="btn block" style="margin-top:12px" data-act="rateNext">평가 이어서 하기</button>`:''}</div>`;
     }
   }
+  if(DB&&st.myId&&myProfile()&&accountReady()&&!(myPriv()&&myPriv().studentNo))h+=`<div class="card join"><div class="eyebrow">회원 정보</div><div class="evtitle">학번을 입력해 주세요</div><div class="small muted">학생회 동아리 등록에 학과·학번·재학 여부가 들어간 회원 명부가 필요해요. 학번은 동아리장·운영진만 볼 수 있어요.</div><button class="btn primary block" style="margin-top:12px" data-act="signup">학번 입력하기</button></div>`;
   if(DB&&st.myId&&usable()){const todo=gamesWithPlayers().filter(e=>canRateGame(e)&&!iRated(e)&&ddays(e.date)>=-14);
     if(todo.length)h+=`<div class="card join"><div class="eyebrow">경기 평점</div><div class="evtitle">평가할 경기가 ${todo.length}개 있어요</div><div class="small muted">${esc(evTitle(todo[0]))} · ${fmtD(todo[0].date)} · 출전 ${gamePlayers(todo[0]).length}명</div><button class="btn primary block" style="margin-top:12px" data-act="rateGame" data-ev="${esc(todo[0].id)}">평점 매기기</button></div>`;}
   h+=installCard();
@@ -698,6 +699,7 @@ function vGrades(){
   let rank=0;
   let h='';
   if(canAdmin()){const pa=pendingApps();if(pa.length)h+=appsCard(pa);}
+  if(canAdmin())h+=rosterCard();
   h+=gamesCard();
   h+=`<div class="card"><h2><span class="t">평점 순위 <span class="muted small" style="font-weight:500">${list.length}명</span></span>${canAdmin()?`<button class="btn sm" data-act="newMember">+ 계정 없는 멤버</button>`:''}</h2>`;
   if(!list.length)h+=`<div class="empty">아직 승인된 멤버가 없어요. 가입 신청이 승인되면 여기에 나타나요.</div>`;
@@ -722,6 +724,25 @@ function vGrades(){
   return h;
 }
 
+function rosterRows(){
+  return [...st.members].sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko')).map(m=>{const pv=st.priv[m.id]||{};
+    return {name:m.name,dept:(m.account?m.dept:pv.dept)||'',sno:typeof pv.studentNo==='string'?pv.studentNo:'',enr:ENR.includes(pv.enrolled)?pv.enrolled:'',account:m.account};});
+}
+const isBiz=d=>/경영/.test(String(d||''));
+function rosterCard(){
+  const rows=rosterRows();const biz=rows.filter(r=>isBiz(r.dept)).length;const miss=rows.filter(r=>!r.sno).length;
+  return `<div class="card"><h2><span class="t">회원 명부</span><button class="btn sm" data-act="rosterCsv">명부 받기 (엑셀)</button></h2>
+    <div class="row wrap small" style="gap:8px"><span>전체 <b class="num">${rows.length}</b>명</span><span>경영학부 <b class="num ${biz>=10?'plus':'minus'}">${biz}</b>명 ${biz>=10?'(10명 이상 충족)':'(등록에 10명 필요)'}</span>${miss?`<span class="todo-tag">학번 미입력 ${miss}명</span>`:''}</div></div>`;
+}
+function downloadRoster(){
+  const rows=rosterRows();const q=v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`;
+  const lines=[['번호','성명','학과','학번','재학 여부','구분'].map(q).join(',')];
+  rows.forEach((r,i)=>lines.push([i+1,r.name,r.dept,r.sno?'="'+r.sno+'"':'',r.enr,r.account?'앱 가입':'계정 없음'].map(q).join(',')));
+  const club=(st.club&&st.club.name)||window.APP_NAME||'풋살동아리';
+  const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${club}_회원명부_${today()}.csv`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
 function scoreText(s){
   if(s.basis==='game')return `종합 ${fmt1(s.ov)}점 · ${s.games}경기 평점 ${s.gN}개${s.prov?' · 잠정':''}`;
   if(s.basis==='ability')return `종합 ${fmt1(s.ov)}점 · 능력치 ${s.n}명 평가${s.prov?' · 잠정':''}`;
@@ -1228,36 +1249,55 @@ const radios=(name,opts,val)=>`<div class="seg">${opts.map(([v,l])=>`<label><inp
 const rv=name=>{const x=document.querySelector(`input[name="${name}"]:checked`);return x?x.value:null;};
 const iv=id=>{const x=$('#'+id);return x?x.value.trim():'';};
 
-function profileFields(v,dis){
-  v=v||{};const d=dis?'disabled':'';
+const ENR=['재학','휴학'];
+const myPriv=()=>st.myId?st.priv[st.myId]||null:null;
+const snoOf=id=>{const x=st.priv[id];return x&&typeof x.studentNo==='string'?x.studentNo:'';};
+const enrOf=id=>{const x=st.priv[id];return x&&ENR.includes(x.enrolled)?x.enrolled:'';};
+function profileFields(v,dis,pv){
+  v=v||{};pv=pv||{};const d=dis?'disabled':'';
   return `<label class="field"><span>이름</span><input id="pName" maxlength="20" value="${esc(v.name||'')}" placeholder="예: 김한양" ${d}></label>
-    <div class="two"><label class="field"><span>학번</span><input id="pYear" inputmode="numeric" maxlength="2" value="${esc(v.year||'')}" placeholder="24" ${d}></label>
-    <label class="field"><span>학과</span><input id="pDept" maxlength="20" value="${esc(v.dept||'')}" placeholder="기계공학부" ${d}></label></div>
+    <div class="two"><label class="field"><span>학번 (10자리)</span><input id="pSno" inputmode="numeric" maxlength="10" value="${esc(pv.studentNo||'')}" placeholder="2024012345" autocomplete="off" ${d}></label>
+    <label class="field"><span>학과</span><input id="pDept" maxlength="20" value="${esc(v.dept||'')}" placeholder="경영학부" ${d}></label></div>
+    <div class="field"><span>재학 여부</span>${radios('pEnr',ENR.map(x=>[x,x]),ENR.includes(pv.enrolled)?pv.enrolled:'재학')}<span class="small muted" style="font-weight:400">학번과 재학 여부는 본인과 동아리장·운영진만 볼 수 있어요. 학생회 동아리 등록용 회원 명부에 쓰여요.</span></div>
     <div class="field"><span>주 포지션</span>${radios('pPos',Object.keys(POS).map(k=>[k,POS[k]]),POS[v.pos]?v.pos:'ALA')}<span class="small muted" style="font-weight:400">GK 골키퍼 · 픽소 수비 · 아라 측면 · 피보 최전방</span></div>
     <div class="two"><label class="field"><span>등번호 (선택)</span><input id="pNum" inputmode="numeric" maxlength="3" value="${v.num!=null?esc(v.num):''}" placeholder="7" ${d}></label><span></span></div>
     <label class="field"><span>한마디 (선택)</span><input id="pIntro" maxlength="60" value="${esc(v.intro||'')}" placeholder="예: 왼발잡이, 주말 위주로 참석해요" ${d}></label>`;
 }
 function readProfile(){
   const name=iv('pName');if(!name){toast('이름을 입력하세요');return null;}
-  const year=iv('pYear');if(!/^\d{2}$/.test(year)){toast('학번은 입학년도 두 자리로 적어 주세요 (예: 24)');return null;}
+  const sno=iv('pSno').replace(/\D/g,'');if(!/^\d{10}$/.test(sno)){toast('학번 10자리를 숫자로 적어 주세요 (예: 2024012345)');return null;}
   const dept=iv('pDept');if(!dept){toast('학과를 입력하세요');return null;}
   const n=iv('pNum');const num=/^\d{1,3}$/.test(n)?Number(n):null;
-  return {name,year,dept,pos:rv('pPos')||'ALA',num,intro:iv('pIntro')};
+  return {p:{name,year:sno.slice(2,4),dept,pos:rv('pPos')||'ALA',num,intro:iv('pIntro')},priv:{studentNo:sno,enrolled:rv('pEnr')==='휴학'?'휴학':'재학'}};
 }
+async function savePriv(uid,priv){const r=DB.doc('private/'+uid);await write(r.path,()=>r.set(Object.assign({},priv,{at:Date.now()})));}
 function signupSheet(){
   const cur=myProfile();const s=myStatus();
   let h=sheetHead(cur?'가입 신청서 수정':'동아리 가입 신청');
   h+=`<div class="small muted">${st.isAdmin?'동아리장·운영진은 신청하면 바로 멤버로 등록돼요.':'운영진이 확인하고 승인하면 멤버 목록에 올라가요.'}</div>`;
-  h+=profileFields(cur||{name:st.myName});
+  h+=profileFields(cur||{name:st.myName},false,myPriv());
   h+=`<button class="btn primary block" data-act="saveSheet">${cur?'수정 저장':'가입 신청'}</button>`;
   openSheet(h,async()=>{
     const v=readProfile();if(!v)return;
     const ref=DB.doc('profiles/'+st.myId);
-    await write(ref.path,()=>ref.set(Object.assign(v,{at:Date.now()})));
+    await write(ref.path,()=>ref.set(Object.assign(v.p,{at:Date.now()})));
+    await savePriv(st.myId,v.priv);
     if(st.isAdmin&&s!=='approved'){const r=DB.doc('roster/'+st.myId);await write(r.path,()=>r.set({status:'approved',at:Date.now(),by:st.myId}));toast('가입했어요');}
     else toast(cur?'신청서를 수정했어요':'가입 신청을 보냈어요. 승인되면 바로 쓸 수 있어요');
     closeSheet();
   });
+}
+function manualPrivFields(pv){
+  pv=pv||{};
+  return `<div class="two"><label class="field"><span>학번 (선택)</span><input id="mSno" inputmode="numeric" maxlength="10" value="${esc(pv.studentNo||'')}" placeholder="2024012345" autocomplete="off"></label>
+    <label class="field"><span>학과 (선택)</span><input id="mDept" maxlength="20" value="${esc(pv.dept||'')}" placeholder="경영학부"></label></div>
+    <div class="field"><span>재학 여부</span>${radios('mEnr',ENR.map(x=>[x,x]),ENR.includes(pv.enrolled)?pv.enrolled:'재학')}<span class="small muted" style="font-weight:400">회원 명부용이에요. 동아리장·운영진만 볼 수 있어요.</span></div>`;
+}
+function readManualPriv(){
+  const sno=iv('mSno').replace(/\D/g,'');const dept=iv('mDept');
+  if(!sno&&!dept)return null;
+  if(sno&&!/^\d{10}$/.test(sno)){toast('학번은 10자리 숫자로 적어 주세요');return false;}
+  return {studentNo:sno,dept,enrolled:rv('mEnr')==='휴학'?'휴학':'재학'};
 }
 function memberSheet(m,opts){
   const S=stats();const s=m?S[m.id]:null;const isMe=!!(m&&m.userId&&m.userId===st.myId);
@@ -1266,10 +1306,13 @@ function memberSheet(m,opts){
       <label class="field"><span>이름</span><input id="mName" maxlength="20" placeholder="예: 김한양"></label>
       <div class="field"><span>주 포지션</span>${radios('mPos',Object.keys(POS).map(k=>[k,POS[k]]),'ALA')}</div>
       <label class="field"><span>등번호 (선택)</span><input id="mNum" inputmode="numeric" maxlength="3" placeholder="7"></label>
+      ${manualPrivFields(null)}
       <button class="btn primary block" data-act="saveSheet">추가</button>`,async()=>{
       const name=iv('mName');if(!name){toast('이름을 입력하세요');return;}
       const n=iv('mNum');const ref=DB.collection('members').doc();
+      const mp=readManualPriv();if(mp===false)return;
       await write(ref.path,()=>ref.set({name,pos:rv('mPos')||'ALA',num:/^\d{1,3}$/.test(n)?Number(n):null,createdAt:Date.now()}));
+      if(mp)await savePriv(ref.id,mp);
       toast('멤버를 추가했어요');if(opts&&opts.onAdded){opts.onAdded(ref.id);return;}closeSheet();});
     return;
   }
@@ -1279,27 +1322,31 @@ function memberSheet(m,opts){
   if(s.games)h+=`<div><div class="eyebrow" style="margin-bottom:4px">최근 경기 평점 · ${s.games}경기 평균 ${fmt1(s.gOv)}</div>${s.recent.map(x=>`<div class="row small" style="padding:3px 0"><span class="muted num" style="width:44px">${fmtShort(x.e.date)}</span><span class="grow">${esc(evTitle(x.e))}</span><b class="num">${fmt1(x.avg)}</b></div>`).join('')}</div>`;
   if(s.n)h+=`<div class="eyebrow">능력치 · ${s.n}명 평가 (포지션 배치용)</div><div style="display:flex;flex-direction:column;gap:6px">${ATTRS.map(([k,l])=>`<div class="attr"><span>${l}</span><span class="track"><i style="width:${s.avg[k]*10}%"></i></span><b class="num" style="text-align:right">${fmt1(s.avg[k])}</b></div>`).join('')}</div>`;
   if(m.account){
-    if(!editable)h+=`<div class="small"><span class="chip pos">${POS[posOf(m)]}</span> ${m.year?esc(m.year)+'학번 · ':''}${esc(m.dept)}${m.num!=null?` · #${esc(m.num)}`:''}${m.intro?`<div class="muted" style="margin-top:4px">${esc(m.intro)}</div>`:''}</div>`;
+    if(!editable)h+=`<div class="small"><span class="chip pos">${POS[posOf(m)]}</span> ${snoOf(m.id)?`학번 ${esc(snoOf(m.id))}${enrOf(m.id)?' ('+enrOf(m.id)+')':''} · `:(m.year?esc(m.year)+'학번 · ':'')}${esc(m.dept)}${m.num!=null?` · #${esc(m.num)}`:''}${m.intro?`<div class="muted" style="margin-top:4px">${esc(m.intro)}</div>`:''}</div>`;
     else{
-      h+=profileFields(m)+`<button class="btn primary block" data-act="saveSheet">저장</button>`;
+      h+=profileFields(m,false,st.priv[m.id])+`<button class="btn primary block" data-act="saveSheet">저장</button>`;
     }
     if(isMe&&editable)h+=`<button class="btn danger block" data-act="leave">동아리 탈퇴</button>`;
     if(!isMe&&st.isOwner&&!st.readOnly)h+=`<button class="btn block" data-act="toggleStaff" data-id="${esc(m.id)}">${st.staff.includes(m.id)?'운영진 해제':'운영진으로 지정'}</button>`;
     if(!isMe&&canAdmin())h+=`<button class="btn danger block" data-act="reject" data-id="${esc(m.id)}">멤버에서 제외</button>`;
   }else{
-    h+=`<div class="small muted"><span class="chip pos">${POS[posOf(m)]}</span> 계정 없이 운영진이 추가한 멤버${m.num!=null?` · #${esc(m.num)}`:''}</div>`;
+    h+=`<div class="small muted"><span class="chip pos">${POS[posOf(m)]}</span> 계정 없이 운영진이 추가한 멤버${m.num!=null?` · #${esc(m.num)}`:''}${canAdmin()&&snoOf(m.id)?` · 학번 ${esc(snoOf(m.id))}`:''}</div>`;
     if(canAdmin())h+=`<label class="field"><span>이름</span><input id="mName" maxlength="20" value="${esc(m.name)}"></label>
       <div class="field"><span>주 포지션</span>${radios('mPos',Object.keys(POS).map(k=>[k,POS[k]]),posOf(m))}</div>
       <label class="field"><span>등번호 (선택)</span><input id="mNum" inputmode="numeric" maxlength="3" value="${m.num!=null?esc(m.num):''}"></label>
+      ${manualPrivFields(st.priv[m.id])}
       <button class="btn primary block" data-act="saveSheet">저장</button><button class="btn danger block" data-act="delMember" data-id="${esc(m.id)}">멤버 삭제</button>`;
   }
   openSheet(h,async()=>{
     if(m.account){
       const v=readProfile();if(!v)return;const ref=DB.doc('profiles/'+m.id);
-      await write(ref.path,()=>ref.update(v));
+      await write(ref.path,()=>ref.update(v.p));
+      await savePriv(m.id,v.priv);
     }else{
       const name=iv('mName');if(!name){toast('이름을 입력하세요');return;}const n=iv('mNum');
+      const mp=readManualPriv();if(mp===false)return;
       const ref=DB.doc('members/'+m.id);await write(ref.path,()=>ref.update({name,pos:rv('mPos')||'ALA',num:/^\d{1,3}$/.test(n)?Number(n):null}));
+      if(mp)await savePriv(m.id,mp);
     }
     toast('저장했어요');closeSheet();
   });
@@ -1441,7 +1488,7 @@ document.addEventListener('submit',async ev=>{
   if(authMode==='signup'){
     if(pw.length<6){m.textContent='비밀번호는 6자 이상이어야 해요';return;}
     if(pw!==$('#aPw2').value){m.textContent='비밀번호가 서로 달라요';return;}
-    prof=readProfile();if(!prof)return;
+    const rp=readProfile();if(!rp)return;prof=rp.p;pendingPriv=rp.priv;
   }
   btn.disabled=true;
   try{
@@ -1451,7 +1498,7 @@ document.addEventListener('submit',async ev=>{
     }else await AUTH.signInWithEmailAndPassword(email,pw);
   }catch(e){pendingProfile=null;m.textContent=authErr(e);btn.disabled=false;}
 });
-let pendingProfile=null;
+let pendingProfile=null;let pendingPriv=null;
 
 /* ---------- actions ---------- */
 const armed={};
@@ -1463,6 +1510,7 @@ function twoStep(btn,key,label,fn){
 const evById=id=>st.events.find(x=>x.id===id);
 const A={
   pickGame:pickGameSheet,
+  rosterCsv:()=>downloadRoster(),
   newMemberFromPlayers:()=>{const keep=new Set(pSel||[]);const evId=pEv;memberSheet(null,{onAdded:id=>{keep.add(id);const e=evById(evId);if(e)setTimeout(()=>playersSheet(e,keep),150);else closeSheet();}});},
   toggleGames:()=>{st.showAllGames=!st.showAllGames;render();},
   editPlayers:d=>{const e=evById(d.ev);if(e)playersSheet(e);},
@@ -1584,9 +1632,9 @@ function route(){const h=(location.hash||'').slice(1);st.tab=TABS.includes(h)?h:
 window.addEventListener('hashchange',route);
 
 /* ---------- boot ---------- */
-let unsubs=[];let fullOn=false;
+let unsubs=[];let fullOn=false;let privOn=false;
 function usable(){return !!(st.myId&&(st.isAdmin||myStatus()==='approved'));}
-function stopAll(){unsubs.forEach(u=>{try{u();}catch(e){}});unsubs=[];fullOn=false;}
+function stopAll(){unsubs.forEach(u=>{try{u();}catch(e){}});unsubs=[];fullOn=false;privOn=false;}
 function subCol(key,path,assign){
   st.loading[key]=true;
   unsubs.push(DB.collection(path).onSnapshot(snap=>{
@@ -1614,15 +1662,18 @@ function maybeFull(){
 function startUser(u){
   stopAll();
   Object.assign(st,{myId:u.uid,email:u.email||'',members:[],manual:[],profiles:[],roster:[],ratings:[],matchRatings:[],polls:[],votes:[],events:[],ledger:[],activities:[],club:null,
-    admins:null,adminsLoaded:false,isAdmin:false,isOwner:false,staff:[],loading:{profiles:true,roster:true},slow:false,pool:{}});
+    admins:null,adminsLoaded:false,isAdmin:false,isOwner:false,staff:[],priv:{},loading:{profiles:true,roster:true},slow:false,pool:{}});
+  if(pendingPriv){const pv=pendingPriv;pendingPriv=null;DB.doc('private/'+u.uid).set(Object.assign(pv,{at:Date.now()})).catch(()=>{});}
   if(pendingProfile){const p=pendingProfile;pendingProfile=null;DB.doc('profiles/'+u.uid).set(Object.assign(p,{at:Date.now()})).catch(e=>toast('가입 정보를 저장하지 못했어요. 내 계정에서 다시 작성해 주세요'));}
   subDoc('config/admins',s=>{
     const d=s&&s.exists?s.data():null;st.admins=d;st.adminsLoaded=true;
     st.isOwner=!!(d&&d.owner===st.myId);st.staff=d&&Array.isArray(d.staff)?d.staff.filter(x=>typeof x==='string'):[];
     const was=st.isAdmin;st.isAdmin=st.isOwner||st.staff.includes(st.myId);
+    if(st.isAdmin&&!privOn){privOn=true;subCol('private','private',a=>{const m={};a.forEach(x=>m[x.id]=x);st.priv=m;});}
     if(fullOn&&was&&!st.isAdmin&&myStatus()!=='approved')location.reload();
     maybeFull();
   });
+  subDoc('private/'+u.uid,s=>{if(s&&s.exists)st.priv[u.uid]=Object.assign({},s.data(),{id:s.id});else delete st.priv[u.uid];});
   subDoc('profiles/'+u.uid,s=>{
     if(!fullOn){st.profiles=s&&s.exists?[cleanProfile(Object.assign({},s.data(),{id:s.id}))]:[];}
     st.loading.profiles=false;rebuildMembers();maybeFull();
