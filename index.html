@@ -308,8 +308,9 @@ nav.tabs a[aria-current="page"]{color:var(--brand)}
 .gbar{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;background:rgba(5,14,28,.85)}
 .gbar b{flex:1;text-align:center;font-family:var(--display);font-weight:400;font-size:19px;letter-spacing:.5px}
 .gbar button{background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:10px;padding:8px 12px;font-weight:600;font-size:14px;min-height:38px}
-.gstage{position:relative;flex:1;min-height:0}
-.gstage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.gstage{position:relative;flex:1;min-height:0;touch-action:none}
+.gstage canvas{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,480px);height:100%;display:block;touch-action:none}
+.gstage{background:#0b1626}
 .gpanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(320px,86%);background:rgba(8,20,38,.92);border:1px solid rgba(255,255,255,.15);border-radius:18px;padding:20px;text-align:center;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
 .gpanel.pass{pointer-events:none;background:rgba(8,20,38,.72)}
 .gpanel h3{margin:0;font-family:var(--display);font-weight:400;font-size:26px;line-height:1.1}
@@ -1551,7 +1552,7 @@ function openGame(){
     el.innerHTML=`<div class="gbar"><button data-act="closeGame">닫기</button><b>경영관 쌓기</b><button data-act="gameRank">랭킹</button></div>
       <div class="gstage" id="gstage"><canvas id="gcv" aria-label="경영관 쌓기 게임 화면. 화면을 누르면 층이 떨어져요"></canvas><div id="gpanel"></div><div class="grank" id="grank" hidden></div></div>`;
     document.body.appendChild(el);G.el=el;G.cv=el.querySelector('#gcv');G.ctx=G.cv.getContext('2d');
-    G.cv.addEventListener('pointerdown',e=>{e.preventDefault();gameTap();});
+    el.querySelector('#gstage').addEventListener('pointerdown',e=>{if(e.target.closest('.grank')||e.target.closest('button'))return;e.preventDefault();gameTap();});
     window.addEventListener('resize',()=>{if(G.el&&!G.el.hidden){gameResize();if(G.state!=='play')gameReset();}});
     document.addEventListener('keydown',e=>{if(!G.el||G.el.hidden||!$('#grank').hidden)return;if(e.code==='Space'||e.key==='Enter'){e.preventDefault();if(G.state!=='over')gameTap();}});
     document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAnimationFrame(G.raf);else if(G.el&&!G.el.hidden){G.last=performance.now();G.raf=requestAnimationFrame(gameLoop);}});
@@ -1563,7 +1564,7 @@ function openGame(){
 function closeGame(){if(!G.el)return;cancelAnimationFrame(G.raf);G.el.hidden=true;document.body.style.overflow='';render();}
 function gameResize(){
   const r=$('#gstage').getBoundingClientRect();G.dpr=Math.min(2,window.devicePixelRatio||1);
-  G.W=Math.max(280,Math.round(r.width));G.H=Math.max(360,Math.round(r.height));
+  G.W=Math.max(280,Math.min(480,Math.round(r.width)));G.H=Math.max(360,Math.round(r.height));
   G.cv.width=Math.round(G.W*G.dpr);G.cv.height=Math.round(G.H*G.dpr);G.ctx.setTransform(G.dpr,0,0,G.dpr,0,0);
   G.bh=Math.max(22,Math.min(34,Math.round(G.H/20)));G.bw0=Math.round(Math.min(G.W*0.62,300));
 }
@@ -1572,7 +1573,7 @@ function gameReset(){
   G.state='ready';G.score=0;G.cam=0;G.camT=0;G.perfect=0;G.debris=[];G.fx=[];G.dir=1;G.newBest=false;G.saved=false;
   G.blocks=[{x:(G.W-G.bw0)/2,w:G.bw0}];
   gameSpawn();
-  gamePanel(`<div class="gpanel pass"><h3>경영관 쌓기</h3><div class="sm">좌우로 움직이는 층을 화면을 눌러 떨어뜨려요.<br>어긋난 만큼 잘려 나가요. 딱 맞추면 PERFECT!</div><div style="font-weight:700">화면을 눌러 시작</div><div class="sm">내 최고 ${myGameBest()}층${gameRankOf(st.myId)?` · 동아리 ${gameRankOf(st.myId)}위`:''}</div></div>`);
+  gamePanel(`<div class="gpanel pass"><h3>경영관 쌓기</h3><div class="sm">좌우로 움직이는 층을 화면을 눌러 떨어뜨려요.<br>어긋난 만큼 잘려 나가요. 딱 맞추면 PERFECT!</div><div style="font-weight:700">화면을 한 번 누르면 시작, 그다음부터 누를 때마다 층이 떨어져요</div><div class="sm">내 최고 ${myGameBest()}층${gameRankOf(st.myId)?` · 동아리 ${gameRankOf(st.myId)}위`:''}</div></div>`);
 }
 function gameSpawn(){
   const top=G.blocks[G.blocks.length-1];G.dir=G.blocks.length%2?1:-1;
@@ -1581,7 +1582,7 @@ function gameSpawn(){
 const gameSpeed=()=>Math.min(430,150+G.score*7)*(G.W/380);
 function gamePanel(html){$('#gpanel').innerHTML=html;}
 function gameTap(){
-  if(G.state==='ready'){G.state='play';gamePanel('');}
+  if(G.state==='ready'){G.state='play';gamePanel('');return;}
   if(G.state!=='play')return;
   const top=G.blocks[G.blocks.length-1],c=G.cur;const lvl=G.blocks.length;
   const l=Math.max(c.x,top.x),r=Math.min(c.x+c.w,top.x+top.w),ov=r-l;
